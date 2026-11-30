@@ -58,40 +58,17 @@ const parseModelOptionValue = (value: string): { providerId: string; model: stri
   }
 }
 
-const DEFAULT_MODEL_MAPPINGS: Record<string, ModelMapping> = {
-  'DeepSeek-V4.1-Flash-think': {
-    requestModel: 'DeepSeek-V4.1-Flash-think',
-    actualModel: 'deepseek-v4-flash',
-    preferredProviderId: 'deepseek',
-  },
-  'DeepSeek-V4.1-Flash-search': {
-    requestModel: 'DeepSeek-V4.1-Flash-search',
-    actualModel: 'deepseek-v4-flash',
-    preferredProviderId: 'deepseek',
-  },
-  'DeepSeek-V4.1-Flash-think-search': {
-    requestModel: 'DeepSeek-V4.1-Flash-think-search',
-    actualModel: 'deepseek-v4-flash',
-    preferredProviderId: 'deepseek',
-  },
-  'deepseek-v4-pro-think': {
-    requestModel: 'deepseek-v4-pro-think',
-    actualModel: 'deepseek-v4-pro',
-    preferredProviderId: 'deepseek',
-  },
-  'deepseek-v4-pro-search': {
-    requestModel: 'deepseek-v4-pro-search',
-    actualModel: 'deepseek-v4-pro',
-    preferredProviderId: 'deepseek',
-  },
-  'deepseek-v4-pro-think-search': {
-    requestModel: 'deepseek-v4-pro-think-search',
-    actualModel: 'deepseek-v4-pro',
-    preferredProviderId: 'deepseek',
-  },
-}
+/**
+ * 内置默认映射（当前为空）。
+ *
+ * 原本这里预置了 6 条 DeepSeek 的 -think / -search 别名映射，现已移除：
+ * 应用不再替用户塞入任何映射规则。常量保留为空对象，让「内置映射只读 / 恢复默认」
+ * 这套逻辑在 Map 非空时仍然可用，空时整块 UI 自动隐藏。
+ */
+const DEFAULT_MODEL_MAPPINGS: Record<string, ModelMapping> = {}
 
 const DEFAULT_MODEL_MAPPING_KEYS = new Set(Object.keys(DEFAULT_MODEL_MAPPINGS))
+const HAS_DEFAULT_MODEL_MAPPINGS = DEFAULT_MODEL_MAPPING_KEYS.size > 0
 
 export function ModelMappingConfig({ onConfigChange }: ModelMappingConfigProps) {
   const { t } = useTranslation()
@@ -498,10 +475,12 @@ export function ModelMappingConfig({ onConfigChange }: ModelMappingConfigProps) 
             />
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => setIsRestoreDialogOpen(true)}>
-              <RotateCcw className="h-4 w-4 mr-2" />
-              {t('proxy.restoreDefaults')}
-            </Button>
+            {HAS_DEFAULT_MODEL_MAPPINGS && (
+              <Button variant="outline" onClick={() => setIsRestoreDialogOpen(true)}>
+                <RotateCcw className="h-4 w-4 mr-2" />
+                {t('proxy.restoreDefaults')}
+              </Button>
+            )}
             <Button onClick={() => handleOpenDialog()}>
               <Plus className="h-4 w-4 mr-2" />
               {t('proxy.addMapping')}

@@ -4,7 +4,6 @@ import {
   Terminal,
   Play,
   RefreshCw,
-  Clock,
   XCircle,
   Loader2,
   Timer,
@@ -47,16 +46,6 @@ const scripts: ScriptDefinition[] = [
     // Kimi 的 access_token 只有 15 分钟寿命，保活默认开启；开关状态由主进程
     // 的 kimiAutoRefresh 模块持有（这里只负责显示真实值）
     defaultEnabled: true,
-  },
-  {
-    id: 'check_source_artifacts',
-    nameKey: 'scripts.checkArtifacts',
-    descKey: 'scripts.checkArtifactsDesc',
-    icon: Clock,
-    path: 'scripts/check-source-artifacts.js',
-    category: 'build',
-    hasSchedule: false,
-    defaultEnabled: false,
   },
 ]
 

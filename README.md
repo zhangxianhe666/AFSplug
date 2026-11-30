@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v1.8.0-blue?style=flat-square&logo=github" alt="Release">
+  <img src="https://img.shields.io/badge/Release-v1.8.2-blue?style=flat-square&logo=github" alt="Release">
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="License">
   <br>
   <a href="https://www.electronjs.org/"><img src="https://img.shields.io/badge/Electron-33+-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron"></a>
@@ -36,7 +36,18 @@
 - **多语言**：英文 / 简体中文
 - **现代化 UI**：暗色/亮色主题
 
-## 🆕 本分支新增（v1.8.0）
+## 🆕 本分支新增（v1.8.2）
+
+v1.8.2 是一次「降噪」：把误判成故障的告警收掉、把界面里没用的入口拿掉，同时修掉 DeepSeek 每 15 分钟必挂一次的令牌寿命问题。
+
+- **鉴权失败判定收窄**：`AUTH_FAILURE_PATTERNS` 原先含 `failed to acquire token` 与 `failed to get challenge`，而 DeepSeek 换票偶发 `HTTP 503`、PoW 挑战抖动都会命中这两个词，直接被判成鉴权失败回 401，还会顺手把账号打进冷却。现在这两条已移除并加了注释说明为何不能加回，另补 `credentials not configured` 用于缺凭证时快速失败
+- **DeepSeek 派生令牌寿命修正**：`users/current` 换回的访问令牌实测只有约 15 分钟寿命，本地却缓存 3600 秒，缓存期内一直返回死令牌——表现为「新加的账号能用，过一刻钟 100% 凭证失效」，只能重启或重贴 token。TTL 改为 600 秒，并新增 `runWithTokenRetry`：建会话 / PoW 挑战命中 `invalid token` 时清缓存、重取令牌、重试一次，completion 返回 401/403 也清缓存
+- **Qwen 风控不再表现为「模型不说话」**：阿里系受限时回 200 + `{"ret":["FAIL_SYS_USER_VALIDATE","RGV587_ERROR…"]}` 或带 `bxpunish: 1` 响应头，以前整轮无输出。现在按响应头与裸 JSON 前缀识别（避免正文提到 x5sec 误判），翻成可读失败原因，并对账号做 2 分钟冷却——上游 punish 要等 15~16 秒才回，冷却期内直接快速失败；一次成功即解冻，避免偶发拦截拖住后续请求
+- **Qwen AI 自动刷新改为缺省关闭**：开关初始值与定时器彻底解耦的老问题一并修掉，刷新结果落应用日志
+- **界面做减法**：脚本中心去掉「检查构建产物」（构建前置检查仍在 `npm run build` 里跑）、模型管理去掉「工具调用冒烟测试」、移除 6 条内置 DeepSeek 模型映射（新增 retired 名单，防止老配置里已持久化的别名删了又回来）、GLM-5.3 → GLM-5.4
+- **回归测试**：新增 `forwarder-auth-patterns`、`deepseek-token-health` 两组源码断言，锁住「哪些词不能算鉴权失败」与「令牌 TTL 必须 ≤15 分钟」
+
+## v1.8.0
 
 v1.7.3 ~ v1.7.10 全部围绕一件事：让模型「到底干完没有」变成可校验的状态，而不是从措辞里猜。
 
@@ -100,13 +111,13 @@ v1.7.3 ~ v1.7.10 全部围绕一件事：让模型「到底干完没有」变成
 | Provider         | Auth Type     | OAuth | Models |
 | ---------------- | ------------- | ----- | ------ |
 | DeepSeek         | User Token    | Yes   | DeepSeek-V4.1-Flash, deepseek-v4-pro |
-| GLM              | Refresh Token | Yes   | GLM-5.3, GLM-5.3-thinking |
+| GLM              | Refresh Token | Yes   | GLM-5.4, GLM-5.4-thinking |
 | Kimi             | JWT Token     | Yes   | Kimi3, Kimi-K3.1 |
 | MiniMax          | JWT Token     | Yes   | MiniMax-M2.7 |
 | Mimo             | Cookie        | Yes   | MiMo-V2.5-Pro, MiMo-V2.5, MiMo-V2-Flash |
 | Perplexity       | Cookie        | Yes   | Auto |
 | Qwen (CN)        | SSO Ticket    | Yes   | Qwen3.6, Qwen3.7-Max, Qwen3.5-Flash, Qwen3-Max, Qwen3-Max-Thinking-Preview, Qwen3-Coder |
-| Qwen AI (Global) | JWT Token     | Yes   | Qwen3.7-Max, Qwen3.6-Plus, Qwen3.6-35B-A3B, Qwen3.6-27B, Qwen3-Coder |
+| Qwen AI (Global) | JWT Token     | Yes   | Qwen3.7-Max, Qwen4-Max, Qwen3.8-Max, Qwen3.7-Plus, Qwen3.8-Omni-Flash, Qwen3.5-Omni-Plus |
 | Z.ai             | JWT Token     | Yes   | Temporarily unavailable due to frontend captcha risk control |
 
 ## 🚀 快速开始
@@ -133,8 +144,8 @@ npm run build:all    # 全平台
 打 `v*` 标签触发 GitHub Actions 五平台并行构建：
 
 ```bash
-git tag v1.8.0
-git push origin v1.8.0
+git tag v1.8.2
+git push origin v1.8.2
 ```
 
 > 注意：electron-builder 默认创建 Draft Release，发布后需手动执行

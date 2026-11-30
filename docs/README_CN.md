@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v1.7.2-blue?style=flat-square&logo=github" alt="Release">
+  <img src="https://img.shields.io/badge/Release-v1.8.2-blue?style=flat-square&logo=github" alt="Release">
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="License">
   <br>
   <a href="https://www.electronjs.org/"><img src="https://img.shields.io/badge/Electron-33+-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron"></a>
@@ -50,13 +50,13 @@
 | 服务商           | 认证类型          | OAuth | 模型                                                                                                                                                                                                                                            |
 | ------------- | ------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | DeepSeek      | User Token    | 是     | DeepSeek-V4.1-Flash, deepseek-v4-pro                                                                                                                                                                                                            |
-| GLM           | Refresh Token | 是     | GLM-5.3, GLM-5.3-thinking                                                                                                                                                                                                                                       |
+| GLM           | Refresh Token | 是     | GLM-5.4, GLM-5.4-thinking                                                                                                                                                                                                                                       |
 | Kimi          | JWT Token     | 是     | Kimi3, Kimi-K3.1                                                                                                                                                                                                                                     |
 | MiniMax       | JWT Token     | 是     | MiniMax-M2.7                                                                                                                                                                                                                                  |
 | Mimo          | Cookie        | 是     | MiMo-V2.5-Pro, MiMo-V2.5, MiMo-V2-Flash                                                                                                                                                                                                       |
 | Perplexity    | Cookie        | 是     | Auto                                                                                                                                                                                                                                         |
 | Qwen (国内版)    | SSO Ticket    | 是     | Qwen3.6, Qwen3.7-Max, Qwen3.5-Flash, Qwen3-Max, Qwen3-Max-Thinking-Preview, Qwen3-Coder                                                                                                                                                       |
-| Qwen AI (国际版) | JWT Token     | 是     | Qwen3.7-Max, Qwen3.6-Plus, Qwen3.6-35B-A3B, Qwen3.6-27B, Qwen3-Coder                                                                                                                                                                         |
+| Qwen AI (国际版) | JWT Token     | 是     | Qwen3.7-Max, Qwen4-Max, Qwen3.8-Max, Qwen3.7-Plus, Qwen3.8-Omni-Flash, Qwen3.5-Omni-Plus                                                                                                                                                                         |
 | Z.ai          | JWT Token     | 是     | 受前端验证码风控限制，暂不可用                                                                                                                                                                                                                              |
 
 供应商适配说明和手动添加模型教程见 [providers](providers/README.md)。

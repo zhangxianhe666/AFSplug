@@ -250,7 +250,7 @@
   },
   "glm": {
     "name": "GLM",
-    "description": "智谱清言 AI 助手（chatglm.cn），GLM-5.3 普通模式 / GLM-5.3-thinking 深度思考模式",
+    "description": "智谱清言 AI 助手（chatglm.cn），GLM-5.4 普通模式 / GLM-5.4-thinking 深度思考模式",
     "refreshToken": "刷新令牌",
     "refreshTokenPlaceholder": "请输入智谱清言刷新令牌",
     "refreshTokenHelp": "从智谱清言网页版获取 chatglm_refresh_token，可在浏览器开发者工具 Application -> Cookie 中找到"
@@ -913,8 +913,6 @@
     "lastRun": "上次运行",
     "refreshGLMToken": "GLM Token 自动刷新",
     "refreshGLMTokenDesc": "内置一键刷新 GLM 令牌：首次自动弹窗登录，之后静默刷新，无需 Python 环境",
-    "checkArtifacts": "检查构建产物",
-    "checkArtifactsDesc": "扫描 TypeScript 源文件旁的编译产物 (.js/.d.ts)，避免打包时冲突",
     "pathHint": "脚本路径",
     "pathHintDesc": "所有脚本位于项目的 scripts 目录下",
     "pathExample": "scripts/（自动从应用资源中解析路径）",
@@ -1036,15 +1034,6 @@
     },
     "providerMatrix": "供应商支持",
     "supported": "支持",
-    "smoke": {
-      "title": "冒烟测试",
-      "description": "通过本地管理 API 生成最小天气工具调用测试用例。",
-      "run": "运行测试",
-      "not_run": "未运行",
-      "running": "运行中",
-      "pass": "通过",
-      "failed": "失败"
-    },
     "advanced": {
       "title": "高级诊断",
       "description": "提示词预览、解析诊断和实验模板。",

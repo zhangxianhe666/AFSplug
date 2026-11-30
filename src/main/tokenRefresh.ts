@@ -23,7 +23,11 @@ import type { Account, ProviderVendor } from '../shared/types'
 const SESSION_PARTITIONS: Record<string, string> = {
   kimi: 'persist:kimi-session',
   glm: 'persist:glm-session',
+  'qwen-ai': 'persist:qwen-ai-session',
 }
+
+/** Qwen AI 国际版：token 只有 15 分钟寿命，必须靠这个分区里的浏览器会话续期 */
+const QWEN_AI_PARTITION = SESSION_PARTITIONS['qwen-ai']
 
 /** GLM 的 refresh token cookie 名（与 tokenExtractionConfig 一致） */
 const GLM_COOKIE_NAME = 'chatglm_refresh_token'
@@ -257,4 +261,128 @@ export function refreshKimiToken(options: TokenRefreshOptions = {}): Promise<Tok
 /** GLM 便捷入口 */
 export function refreshGlmToken(options: TokenRefreshOptions = {}): Promise<TokenRefreshResult> {
   return refreshProviderToken('glm', options)
+}
+
+/* ------------------------------------------------------------------ *
+ * Qwen AI（chat.qwen.ai 国际版）
+ *
+ * 与 Kimi/GLM 的根本差异：
+ *   1. access token 只有 15 分钟寿命，必须持续续期；
+ *   2. 该站挂着阿里 WAF，脚本客户端（axios/curl）会被挑战页拦住，
+ *      只有真实 Chromium 能通过。所以这里用持久分区里的隐藏窗口
+ *      让页面自己完成「续期 + 过风控」，再把它当前的 token 和整套
+ *      Cookie 一起取出来写回账户。
+ * ------------------------------------------------------------------ */
+
+/** 从分区里把 qwen.ai 域的 Cookie 拼成请求头字符串 */
+async function readQwenAiCookies(partition: string): Promise<string> {
+  try {
+    const all = await session.fromPartition(partition).cookies.get({})
+    const scoped = all.filter((c) => (c.domain || '').includes('qwen.ai'))
+    if (!scoped.length) return ''
+    return scoped.map((c) => `${c.name}=${c.value}`).join('; ')
+  } catch (e) {
+    console.log('[TokenRefresh:qwen-ai] cookie read error:', e)
+    return ''
+  }
+}
+
+/**
+ * 用内嵌浏览器抓取 qwen-ai 的 token + Cookie。
+ * showWindow=true 时窗口可见，等待用户完成登录（首次必须走这条）。
+ */
+async function captureQwenAiCredentials(
+  showWindow: boolean,
+  timeoutMs: number,
+): Promise<{ token: string; cookies: string } | null> {
+  let token = ''
+  try {
+    const result = await oauthManager.startInAppLogin(
+      'qwen-ai-auto',
+      'qwen-ai' as any,
+      timeoutMs,
+      'system',
+      QWEN_AI_PARTITION,
+      showWindow,
+    )
+    token =
+      (result?.credentials?.token as string) ||
+      (result?.credentials?.accessToken as string) ||
+      ''
+    if (!result?.success) {
+      console.log(`[TokenRefresh:qwen-ai] 窗口未捕获到 token: ${result?.error || 'unknown'}`)
+    }
+  } catch (e) {
+    console.log('[TokenRefresh:qwen-ai] in-app login error:', e)
+  }
+
+  const cookies = await readQwenAiCookies(QWEN_AI_PARTITION)
+  if (!token || !cookies) {
+    return null
+  }
+  return { token, cookies }
+}
+
+/**
+ * 刷新 Qwen AI 账户的 token + Cookie。
+ *
+ * silent=true：只静默尝试（定时任务用，失败不弹窗）
+ * forceLogin=true：直接弹窗，等用户登录
+ * 默认：先静默，失败再弹窗（仅当账户存在但凭证已不可用时）
+ */
+export async function refreshQwenAiToken(
+  options: TokenRefreshOptions = {},
+): Promise<TokenRefreshResult> {
+  const { forceLogin = false, silent = false } = options
+  const account = AccountManager.getAll(false).find((a) => a.providerId === 'qwen-ai')
+
+  const apply = (captured: { token: string; cookies: string }): TokenRefreshResult => {
+    const exp = jwtExpiry(captured.token)
+    const remain = exp === null ? null : exp - Math.floor(Date.now() / 1000)
+    if (remain !== null && remain <= 60) {
+      storeManager.addLog(
+        'warn',
+        `[TokenRefresh:qwen-ai] 捕获到的令牌已过期（剩余 ${remain}s），不写回账户`,
+      )
+      return { success: false, message: `捕获到的令牌已过期（剩余 ${remain}s）` }
+    }
+
+    const credentials = { token: captured.token, cookies: captured.cookies }
+    let message = '令牌与 Cookie 已刷新'
+    if (account) {
+      AccountManager.update(account.id, { credentials })
+    } else {
+      AccountManager.create({ providerId: 'qwen-ai', name: 'Qwen AI (International) 账户', credentials })
+      message = '登录成功，已自动创建账户'
+    }
+    storeManager.addLog(
+      'info',
+      `[TokenRefresh:qwen-ai] ${message}` +
+        (remain === null ? '' : `，令牌剩余 ${Math.floor(remain / 60)} 分钟`) +
+        `，Cookie ${captured.cookies.length} 字符`,
+    )
+    return { success: true, message, token: captured.token.slice(0, 28) + '...' }
+  }
+
+  if (forceLogin) {
+    const captured = await captureQwenAiCredentials(true, LOGIN_TIMEOUT)
+    if (!captured) return { success: false, message: '登录超时或未捕获到令牌，请重试' }
+    return apply(captured)
+  }
+
+  const captured = await captureQwenAiCredentials(false, SILENT_TIMEOUT)
+  if (captured) return apply(captured)
+
+  if (silent) {
+    storeManager.addLog(
+      'warn',
+      '[TokenRefresh:qwen-ai] 静默刷新失败（内嵌会话未登录或页面未就绪），令牌不会更新',
+    )
+    return { success: false, message: '静默刷新失败（内嵌会话未登录或页面未就绪）' }
+  }
+
+  storeManager.addLog('warn', '[TokenRefresh:qwen-ai] 静默刷新失败，转为可见登录窗口')
+  const loginCaptured = await captureQwenAiCredentials(true, LOGIN_TIMEOUT)
+  if (!loginCaptured) return { success: false, message: '未捕获到令牌，请确认已在窗口中完成登录' }
+  return apply(loginCaptured)
 }

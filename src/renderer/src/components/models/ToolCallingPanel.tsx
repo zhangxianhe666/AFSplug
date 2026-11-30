@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CheckCircle2, FlaskConical, Settings2, Wrench, XCircle } from 'lucide-react'
+import { CheckCircle2, Settings2, Wrench, XCircle } from 'lucide-react'
 import {
   DEFAULT_TOOL_CALLING_CONFIG,
   P0_TOOL_CLIENT_ADAPTERS,
@@ -11,7 +11,6 @@ import {
 } from '../../../../shared/toolCalling'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -37,7 +36,6 @@ function mergeToolCallingConfig(
 export function ToolCallingPanel() {
   const { t } = useTranslation()
   const { appConfig, saveAppConfig } = useProxyStore()
-  const [smokeStatus, setSmokeStatus] = useState<'not_run' | 'running' | 'pass' | 'failed'>('not_run')
   const config = appConfig?.toolCallingConfig ?? DEFAULT_TOOL_CALLING_CONFIG
   const clientAdapters = P0_TOOL_CLIENT_ADAPTERS.filter(
     (adapter) => adapter.id === 'standard-openai-tools' || adapter.id === 'cherry-studio-mcp',
@@ -51,18 +49,6 @@ export function ToolCallingPanel() {
   const saveConfig = (updates: Partial<ToolCallingConfig>) => {
     if (!appConfig) return
     saveAppConfig({ toolCallingConfig: mergeToolCallingConfig(config, updates) })
-  }
-
-  const runSmoke = async () => {
-    setSmokeStatus('running')
-    try {
-      const result = await window.electronAPI?.toolCalling?.runSmoke?.({
-        clientAdapterId: config.clientAdapterId,
-      })
-      setSmokeStatus(result?.success ? 'pass' : 'failed')
-    } catch {
-      setSmokeStatus('failed')
-    }
   }
 
   const enabled = config.enabled && config.mode !== 'off'
@@ -142,22 +128,6 @@ export function ToolCallingPanel() {
                   </div>
                 </div>
               ))}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-3 rounded-md border p-3">
-            <div>
-              <Label>{t('toolCalling.smoke.title')}</Label>
-              <p className="text-xs text-muted-foreground">{t('toolCalling.smoke.description')}</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Badge variant={smokeStatus === 'pass' ? 'default' : 'outline'}>
-                {t(`toolCalling.smoke.${smokeStatus}`)}
-              </Badge>
-              <Button variant="outline" size="sm" onClick={runSmoke} disabled={smokeStatus === 'running'}>
-                <FlaskConical className="mr-2 h-4 w-4" />
-                {t('toolCalling.smoke.run')}
-              </Button>
             </div>
           </div>
         </CardContent>

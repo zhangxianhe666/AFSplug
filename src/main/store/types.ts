@@ -719,38 +719,31 @@ export const DEFAULT_REQUEST_LOG_CONFIG: RequestLogConfig = {
   redactSensitiveData: true,
 }
 
-export const DEFAULT_DEEPSEEK_MODEL_MAPPINGS: Record<string, ModelMapping> = {
-  'DeepSeek-V4.1-Flash-think': {
-    requestModel: 'DeepSeek-V4.1-Flash-think',
-    actualModel: 'deepseek-v4-flash',
-    preferredProviderId: 'deepseek',
-  },
-  'DeepSeek-V4.1-Flash-search': {
-    requestModel: 'DeepSeek-V4.1-Flash-search',
-    actualModel: 'deepseek-v4-flash',
-    preferredProviderId: 'deepseek',
-  },
-  'DeepSeek-V4.1-Flash-think-search': {
-    requestModel: 'DeepSeek-V4.1-Flash-think-search',
-    actualModel: 'deepseek-v4-flash',
-    preferredProviderId: 'deepseek',
-  },
-  'deepseek-v4-pro-think': {
-    requestModel: 'deepseek-v4-pro-think',
-    actualModel: 'deepseek-v4-pro',
-    preferredProviderId: 'deepseek',
-  },
-  'deepseek-v4-pro-search': {
-    requestModel: 'deepseek-v4-pro-search',
-    actualModel: 'deepseek-v4-pro',
-    preferredProviderId: 'deepseek',
-  },
-  'deepseek-v4-pro-think-search': {
-    requestModel: 'deepseek-v4-pro-think-search',
-    actualModel: 'deepseek-v4-pro',
-    preferredProviderId: 'deepseek',
-  },
-}
+/**
+ * 已下线的内置模型映射名单。
+ *
+ * 这些 requestModel 曾是默认写入配置的全局映射（DeepSeek 的 -think / -search /
+ * -think-search 别名）。内置映射现已整体移除，不再注入；但名单必须保留，
+ * 否则 normalizeModelMappingsWithDefaults 会把用户配置里残留的这几条当成
+ * 自定义映射继续留着（表现为「删了重启又回来」）。
+ */
+export const RETIRED_MODEL_MAPPING_NAMES = [
+  'DeepSeek-V4.1-Flash-think',
+  'DeepSeek-V4.1-Flash-search',
+  'DeepSeek-V4.1-Flash-think-search',
+  'deepseek-v4-pro-think',
+  'deepseek-v4-pro-search',
+  'deepseek-v4-pro-think-search',
+]
+
+/**
+ * 内置默认模型映射。
+ *
+ * 已清空：应用不再替用户预置任何映射，映射规则完全由用户在「模型映射」里维护。
+ * 保留空对象是为了让 createDefaultModelMappings / isDefaultModelMapping 等
+ * 调用点保持稳定，后续若需要重新引入内置映射只需在此补充。
+ */
+export const DEFAULT_DEEPSEEK_MODEL_MAPPINGS: Record<string, ModelMapping> = {}
 
 export function createDefaultModelMappings(): Record<string, ModelMapping> {
   return Object.fromEntries(
@@ -765,10 +758,13 @@ export function isDefaultModelMapping(requestModel: string): boolean {
 export function normalizeModelMappingsWithDefaults(
   mappings?: Record<string, ModelMapping>
 ): Record<string, ModelMapping> {
-  const legacyModelNames = new Set(DEEPSEEK_LEGACY_MODEL_MAPPING_NAMES)
+  const droppedModelNames = new Set([
+    ...DEEPSEEK_LEGACY_MODEL_MAPPING_NAMES,
+    ...RETIRED_MODEL_MAPPING_NAMES,
+  ])
   const customMappings = Object.fromEntries(
     Object.entries(mappings || {}).filter(([requestModel]) =>
-      !isDefaultModelMapping(requestModel) && !legacyModelNames.has(requestModel)
+      !isDefaultModelMapping(requestModel) && !droppedModelNames.has(requestModel)
     ),
   )
 

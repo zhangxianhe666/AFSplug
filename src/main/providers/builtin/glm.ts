@@ -31,14 +31,14 @@ export const glmConfig: BuiltinProviderConfig = {
     'X-Lang': 'zh',
   },
   enabled: true,
-  description: 'Zhipu Qingyan AI assistant (chatglm.cn web). GLM-5.3 = zero reasoning mode; GLM-5.3-thinking = deep thinking mode.',
+  description: 'Zhipu Qingyan AI assistant (chatglm.cn web). GLM-5.4 = zero reasoning mode; GLM-5.4-thinking = deep thinking mode.',
   supportedModels: [
-    'GLM-5.3',
-    'GLM-5.3-thinking',
+    'GLM-5.4',
+    'GLM-5.4-thinking',
   ],
   modelMappings: {
-    'GLM-5.3': 'glm-5.3',
-    'GLM-5.3-thinking': 'glm-5.3-thinking',
+    'GLM-5.4': 'glm-5.4',
+    'GLM-5.4-thinking': 'glm-5.4-thinking',
   },
   credentialFields: [
     {

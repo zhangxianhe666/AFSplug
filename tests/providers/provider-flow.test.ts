@@ -105,41 +105,29 @@ test('DeepSeek persisted model overrides are migrated away from old built-in ali
   assert.match(storeSource, /modelMappings: builtinConfig\.modelMappings/)
 })
 
-test('DeepSeek feature aliases are seeded as global model mappings', () => {
-  assert.deepEqual(Object.keys(DEFAULT_DEEPSEEK_MODEL_MAPPINGS), [
-    'DeepSeek-V4.1-Flash-think',
-    'DeepSeek-V4.1-Flash-search',
-    'DeepSeek-V4.1-Flash-think-search',
-    'deepseek-v4-pro-think',
-    'deepseek-v4-pro-search',
-    'deepseek-v4-pro-think-search',
-  ])
-  assert.deepEqual(DEFAULT_DEEPSEEK_MODEL_MAPPINGS['DeepSeek-V4.1-Flash-think'], {
-    requestModel: 'DeepSeek-V4.1-Flash-think',
-    actualModel: 'deepseek-v4-flash',
-    preferredProviderId: 'deepseek',
-  })
-  assert.deepEqual(DEFAULT_DEEPSEEK_MODEL_MAPPINGS['deepseek-v4-pro-search'], {
-    requestModel: 'deepseek-v4-pro-search',
-    actualModel: 'deepseek-v4-pro',
-    preferredProviderId: 'deepseek',
-  })
-  assert.equal(DEFAULT_DEEPSEEK_MODEL_MAPPINGS['deepseek-chat'], undefined)
-  assert.equal(DEFAULT_DEEPSEEK_MODEL_MAPPINGS['deepseek-reasoner'], undefined)
-  assert.equal(DEFAULT_DEEPSEEK_MODEL_MAPPINGS['DeepSeek-R1'], undefined)
-  assert.equal(DEFAULT_DEEPSEEK_MODEL_MAPPINGS['DeepSeek-R1-Search'], undefined)
+test('built-in model mappings are no longer seeded', () => {
+  assert.deepEqual(DEFAULT_DEEPSEEK_MODEL_MAPPINGS, {})
+  assert.deepEqual(createDefaultModelMappings(), {})
+  assert.equal(isDefaultModelMapping('DeepSeek-V4.1-Flash-think'), false)
+  assert.equal(isDefaultModelMapping('deepseek-chat'), false)
 })
 
-test('built-in model mappings are restored and cannot be replaced by custom config', () => {
-  assert.equal(isDefaultModelMapping('DeepSeek-V4.1-Flash-search'), true)
-  assert.equal(isDefaultModelMapping('deepseek-chat'), false)
-
+test('normalization keeps user mappings and drops retired built-in aliases', () => {
   assert.deepEqual(
     normalizeModelMappingsWithDefaults({
-      'DeepSeek-V4.1-Flash-search': {
-        requestModel: 'DeepSeek-V4.1-Flash-search',
-        actualModel: 'tampered',
-        preferredProviderId: 'custom',
+      'DeepSeek-V4.1-Flash-think': {
+        requestModel: 'DeepSeek-V4.1-Flash-think',
+        actualModel: 'deepseek-v4-flash',
+        preferredProviderId: 'deepseek',
+      },
+      'deepseek-v4-pro-search': {
+        requestModel: 'deepseek-v4-pro-search',
+        actualModel: 'deepseek-v4-pro',
+        preferredProviderId: 'deepseek',
+      },
+      'deepseek-chat': {
+        requestModel: 'deepseek-chat',
+        actualModel: 'deepseek-v4-flash',
       },
       'custom-alias': {
         requestModel: 'custom-alias',
@@ -147,7 +135,6 @@ test('built-in model mappings are restored and cannot be replaced by custom conf
       },
     }),
     {
-      ...createDefaultModelMappings(),
       'custom-alias': {
         requestModel: 'custom-alias',
         actualModel: 'deepseek-v4-flash',
@@ -156,19 +143,17 @@ test('built-in model mappings are restored and cannot be replaced by custom conf
   )
 })
 
-test('DeepSeek default model mapping seeding preserves editable replacement semantics', () => {
-  const first = createDefaultModelMappings()
-  first['DeepSeek-V4.1-Flash-search'].actualModel = 'mutated'
-  assert.equal(createDefaultModelMappings()['DeepSeek-V4.1-Flash-search'].actualModel, 'deepseek-v4-flash')
-
-  const storeSource = readFileSync(
-    join(root, 'src/main/store/store.ts'),
+test('main and renderer no longer ship built-in mapping defaults', () => {
+  const storeSource = readFileSync(join(root, 'src/main/store/store.ts'), 'utf8')
+  const rendererSource = readFileSync(
+    join(root, 'src/renderer/src/components/proxy/ModelMappingConfig.tsx'),
     'utf8',
   )
 
   assert.match(storeSource, /initializeDefaultModelMappings\(\)/)
   assert.match(storeSource, /normalizeModelMappingsWithDefaults/)
   assert.doesNotMatch(storeSource, /modelMappings:\s*this\.normalizeModelMappings\(rawConfig\.modelMappings\)/)
+  assert.match(rendererSource, /const DEFAULT_MODEL_MAPPINGS: Record<string, ModelMapping> = \{\}/)
 })
 
 test('DeepSeek provider config uses Web 2.0 browser headers', () => {
@@ -180,9 +165,9 @@ test('DeepSeek provider config uses Web 2.0 browser headers', () => {
 })
 
 test('GLM, Kimi, and MiniMax built-in default models match current web providers', () => {
-  assert.deepEqual(glmConfig.supportedModels, ['GLM-5.3', 'GLM-5.3-thinking'])
-  assert.equal(glmConfig.modelMappings?.['GLM-5.3'], 'glm-5.3')
-  assert.equal(glmConfig.modelMappings?.['GLM-5.3-thinking'], 'glm-5.3-thinking')
+  assert.deepEqual(glmConfig.supportedModels, ['GLM-5.4', 'GLM-5.4-thinking'])
+  assert.equal(glmConfig.modelMappings?.['GLM-5.4'], 'glm-5.4')
+  assert.equal(glmConfig.modelMappings?.['GLM-5.4-thinking'], 'glm-5.4-thinking')
 
   // 44f38d6「Kimi K3 工具调用修复」起对外型号改为 Kimi3 / Kimi-K3.1，
   // Kimi-K2.6 降级为兼容别名（Cherry Studio 等已配置旧名的客户端仍可用）。
@@ -293,17 +278,19 @@ test('domestic Qwen models match the web chat model ids captured from HAR', () =
 test('Qwen AI defaults keep only the filtered current web model set', () => {
   const expectedModels = [
     'Qwen3.7-Max',
-    'Qwen3.6-Plus',
-    'Qwen3.6-35B-A3B',
-    'Qwen3.6-27B',
-    'Qwen3-Coder',
+    'Qwen4-Max',
+    'Qwen3.8-Max',
+    'Qwen3.7-Plus',
+    'Qwen3.8-Omni-Flash',
+    'Qwen3.5-Omni-Plus',
   ]
   const expectedMappings = {
     'Qwen3.7-Max': 'qwen3.7-max',
-    'Qwen3.6-Plus': 'qwen3.6-plus',
-    'Qwen3.6-35B-A3B': 'qwen3.6-35b-a3b',
-    'Qwen3.6-27B': 'qwen3.6-27b',
-    'Qwen3-Coder': 'qwen3-coder-plus',
+    'Qwen4-Max': 'qwen4-max',
+    'Qwen3.8-Max': 'qwen3.8-max',
+    'Qwen3.7-Plus': 'qwen3.7-plus',
+    'Qwen3.8-Omni-Flash': 'qwen3.8-omni-flash',
+    'Qwen3.5-Omni-Plus': 'qwen3.5-omni-plus',
   }
 
   assert.deepEqual(qwenAiConfig.supportedModels, expectedModels)
@@ -314,6 +301,10 @@ test('Qwen AI defaults keep only the filtered current web model set', () => {
     'Qwen3.7-Plus-Preview',
     'Qwen3.6-Max-Preview',
     'Qwen3.6-Plus-Preview',
+    'Qwen3.6-Plus',
+    'Qwen3.6-35B-A3B',
+    'Qwen3.6-27B',
+    'Qwen3-Coder',
     'Qwen3.5-Plus',
     'Qwen3-Max',
     'Qwen3-235B-A22B-2507',
@@ -328,8 +319,8 @@ test('Qwen AI defaults keep only the filtered current web model set', () => {
   assert.match(qwenAiAdapterSource, /qwen:\s*'qwen3\.7-max'/)
   assert.match(qwenAiAdapterSource, /qwen3:\s*'qwen3\.7-max'/)
   assert.match(qwenAiAdapterSource, /'qwen3\.7':\s*'qwen3\.7-max'/)
-  assert.match(qwenAiAdapterSource, /'qwen3\.6':\s*'qwen3\.6-plus'/)
-  assert.match(qwenAiAdapterSource, /'qwen3-coder':\s*'qwen3-coder-plus'/)
+  assert.match(qwenAiAdapterSource, /'qwen3\.6':\s*'qwen3\.7-max'/)
+  assert.match(qwenAiAdapterSource, /'qwen3-coder':\s*'qwen3\.7-max'/)
   assert.doesNotMatch(qwenAiAdapterSource, /'qwen3\.5':/)
   assert.doesNotMatch(qwenAiAdapterSource, /'qwen3-vl':/)
   assert.doesNotMatch(qwenAiAdapterSource, /'qwen3-omni':/)

@@ -250,7 +250,7 @@
   },
   "glm": {
     "name": "GLM",
-    "description": "Zhipu Qingyan AI Assistant (chatglm.cn). GLM-5.3 normal mode / GLM-5.3-thinking deep thinking mode",
+    "description": "Zhipu Qingyan AI Assistant (chatglm.cn). GLM-5.4 normal mode / GLM-5.4-thinking deep thinking mode",
     "refreshToken": "Refresh Token",
     "refreshTokenPlaceholder": "Enter chatglm_refresh_token",
     "refreshTokenHelp": "Get chatglm_refresh_token from Zhipu Qingyan web version, found in browser DevTools Application -> Cookie"
@@ -913,8 +913,6 @@
     "lastRun": "Last run",
     "refreshGLMToken": "GLM Token Auto Refresh",
     "refreshGLMTokenDesc": "Built-in one-click GLM token refresh: auto login window on first use, silent refresh afterwards, no Python required",
-    "checkArtifacts": "Check Source Artifacts",
-    "checkArtifactsDesc": "Scan for compiled artifacts (.js/.d.ts) next to TypeScript sources to avoid bundling conflicts",
     "pathHint": "Script Path",
     "pathHintDesc": "All scripts are located in the project scripts directory",
     "pathExample": "scripts/ (auto-resolved from app resources)",
@@ -1036,15 +1034,6 @@
     },
     "providerMatrix": "Provider support",
     "supported": "Supported",
-    "smoke": {
-      "title": "Smoke test",
-      "description": "Generate a minimal weather tool-call fixture through the local management API.",
-      "run": "Run test",
-      "not_run": "Not run",
-      "running": "Running",
-      "pass": "Passed",
-      "failed": "Failed"
-    },
     "advanced": {
       "title": "Advanced diagnostics",
       "description": "Prompt preview, parser diagnostics, and experimental templates.",

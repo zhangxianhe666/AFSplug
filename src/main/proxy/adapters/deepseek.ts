@@ -171,6 +171,21 @@ function unixTimestamp(): number {
   return Math.floor(Date.now() / 1000)
 }
 
+/**
+ * 派生访问令牌的缓存时长。
+ *
+ * `users/current` 换回来的 token 并不是长效凭证：实测约 15~20 分钟后，
+ * 会话创建 / PoW 挑战接口就会开始返回 `INVALID_TOKEN`，而 completion 直接挂住。
+ * 之前这里写的是 3600 秒，等于让缓存里的死令牌继续用 40 分钟以上，
+ * 表现就是「刚加完账号能用，过一刻钟后整个账号 100% 报凭证失效」。
+ */
+const DERIVED_TOKEN_TTL_SECONDS = 600
+
+/** 上游把「这个 token 不认」的几种说法，命中即可判定需要换令牌。 */
+function isTokenRejectedError(message: string): boolean {
+  return /INVALID_TOKEN|invalid token|Authorization Failed|Token has expired|not logged in/i.test(message)
+}
+
 export class DeepSeekAdapter {
   private provider: Provider
   private account: Account
@@ -227,11 +242,40 @@ export class DeepSeekAdapter {
     tokenCache.set(this.token, {
       accessToken,
       refreshToken: this.token,
-      expiresAt: unixTimestamp() + 3600,
+      expiresAt: unixTimestamp() + DERIVED_TOKEN_TTL_SECONDS,
     })
 
     console.log('[DeepSeek] Token acquired successfully')
     return accessToken
+  }
+
+  /** 丢掉本账号的派生令牌缓存，下一次 acquireToken 会重新换票。 */
+  private invalidateCachedToken(): void {
+    tokenCache.delete(this.token)
+  }
+
+  /**
+   * 执行一个依赖派生令牌的步骤；若上游判定令牌失效，清缓存、重取、再试一次。
+   *
+   * 为什么要重试而不是直接报错：用户配置的 user token 往往是好的，失效的只是
+   * `users/current` 派生出来的访问令牌。一次重取（额外一个请求）就能救回整轮对话，
+   * 否则这个账号会一直失败到缓存过期，用户只能重启应用或重新粘贴 token。
+   */
+  private async runWithTokenRetry<T>(label: string, action: () => Promise<T>): Promise<T> {
+    try {
+      return await action()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (!isTokenRejectedError(message)) throw error
+
+      this.invalidateCachedToken()
+      storeManager.addLog(
+        'warn',
+        `[DeepSeek] ${label} 被上游判定令牌失效（${message.slice(0, 80)}），已清空缓存并重新取令牌重试`
+      )
+
+      return await action()
+    }
   }
 
   private async createSession(): Promise<string> {
@@ -574,9 +618,14 @@ export class DeepSeekAdapter {
   }
 
   async chatCompletion(request: ChatCompletionRequest): Promise<{ response: AxiosResponse; sessionId: string }> {
-    const token = await this.acquireToken()
+    let token = await this.acquireToken()
     
-    const sessionId = await this.createSession()
+    const sessionId = await this.runWithTokenRetry('createSession', async () => {
+      const id = await this.createSession()
+      // 上一步若触发过重取，这里取到的是新令牌
+      token = await this.acquireToken()
+      return id
+    })
     console.log('[DeepSeek] Created new session:', sessionId)
 
     // Clone messages to avoid modifying original request
@@ -620,7 +669,12 @@ export class DeepSeekAdapter {
     // DeepSeek 在签发新挑战后会让先前签发的挑战失效。若先取 completion 的挑战再上传，
     // completion 会以 40301 INVALID_POW_RESPONSE 失败；而这类错误是 HTTP 200 + JSON 体，
     // 会被流解析器当成空流跳过 —— 最终只表现为"上游空响应"，看不出任何原因。
-    const challenge = await this.getChallenge('/api/v0/chat/completion')
+    const challenge = await this.runWithTokenRetry('getChallenge', async () => {
+      const result = await this.getChallenge('/api/v0/chat/completion')
+      // getChallenge 内部可能刚换过票，同步一下，避免 completion 用旧令牌
+      token = await this.acquireToken()
+      return result
+    })
     const challengeAnswer = await this.calculateChallengeAnswer(challenge)
 
     const { modelType, searchEnabled, thinkingEnabled } = resolveDeepSeekChatOptions(request, prompt, hasImages)
@@ -664,6 +718,14 @@ export class DeepSeekAdapter {
         responseType: 'stream',
       }
     )
+
+    // 401/403：派生令牌在申请挑战之后、发 completion 之前失效了。
+    // 这里没法重试（响应体形态不同且已进入流式阶段），但必须把缓存清掉，
+    // 否则下一次请求还会拿同一个死令牌再撞一次。
+    if (response.status === 401 || response.status === 403) {
+      this.invalidateCachedToken()
+      throw new Error(`Failed to send completion: HTTP ${response.status}（派生令牌已失效，下一次请求会自动重新取令牌）`)
+    }
 
     // 带图请求额外挂一个只读探针，把上游原始流记进应用日志
     if (refFileIds.length > 0) {

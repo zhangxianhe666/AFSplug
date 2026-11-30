@@ -46,8 +46,16 @@ export class QwenAdapter extends BaseOAuthAdapter {
     })
   }
 
-  private generateCookie(ticket: string): string {
-    return `tongyi_sso_ticket=${ticket}`
+  private generateCookie(ticket: string, fullCookie?: string): string {
+    const full = (fullCookie || '').trim()
+    if (!full) return `tongyi_sso_ticket=${ticket}`
+    const normalized = full
+      .replace(/^\s*cookie\s*:\s*/i, '')
+      .replace(/[\r\n]+/g, '; ')
+      .replace(/;\s*;/g, ';')
+      .trim()
+    if (normalized.includes('tongyi_sso_ticket=') || !ticket) return normalized
+    return `tongyi_sso_ticket=${ticket}; ${normalized}`
   }
 
   async startLogin(options: OAuthOptions): Promise<OAuthResult> {
@@ -118,8 +126,9 @@ export class QwenAdapter extends BaseOAuthAdapter {
 
   async validateToken(credentials: Record<string, string>): Promise<TokenValidationResult> {
     const ticket = credentials.ticket || credentials.tongyi_sso_ticket
-    
-    if (!ticket) {
+    const cookie = credentials.cookie || credentials.cookieHeader
+
+    if (!ticket && !cookie) {
       return {
         valid: false,
         error: 'Ticket cannot be empty',
@@ -132,7 +141,7 @@ export class QwenAdapter extends BaseOAuthAdapter {
         {},
         {
           headers: {
-            Cookie: this.generateCookie(ticket),
+            Cookie: this.generateCookie(ticket, cookie),
             ...DEFAULT_HEADERS,
             'X-Platform': 'pc_tongyi',
             'X-DeviceId': '5b68c267-cd8e-fd0e-148a-18345bc9a104',
@@ -158,6 +167,20 @@ export class QwenAdapter extends BaseOAuthAdapter {
       }
       
       const { success, errorCode, errorMsg, data } = response.data
+
+      // 风控响应也是 200：如果不识别，会把「已被限流的凭证」误判为登录成功，
+      // 用户之后每次提问都只能拿到空回复，极难排查。
+      const rawBody =
+        typeof response.data === 'string' ? response.data : JSON.stringify(response.data ?? {})
+      if (/FAIL_SYS_USER_VALIDATE|RGV587_ERROR|x5sec|_____tmd_____|punish\?/.test(rawBody)) {
+        return {
+          valid: false,
+          error:
+            '触发阿里风控（x5sec 滑块/限流验证），该凭证已被接口侧降级。' +
+            '请在浏览器打开 www.qianwen.com 完成滑块验证并正常对话一次，' +
+            '然后复制整条 Cookie（至少含 tongyi_sso_ticket 与 x5sec）再添加账号。',
+        }
+      }
       
       if (success === false) {
         return {
@@ -184,14 +207,14 @@ export class QwenAdapter extends BaseOAuthAdapter {
     return null
   }
 
-  async getSessionList(ticket: string): Promise<unknown[] | null> {
+  async getSessionList(ticket: string, cookie?: string): Promise<unknown[] | null> {
     try {
       const response = await axios.post(
         `${QWEN_API_BASE}/api/v2/session/page/list`,
         {},
         {
           headers: {
-            Cookie: this.generateCookie(ticket),
+            Cookie: this.generateCookie(ticket, cookie),
             ...DEFAULT_HEADERS,
             'X-Platform': 'pc_tongyi',
             'X-DeviceId': '5b68c267-cd8e-fd0e-148a-18345bc9a104',
@@ -219,7 +242,7 @@ export class QwenAdapter extends BaseOAuthAdapter {
     }
   }
 
-  async deleteSession(sessionId: string, ticket: string): Promise<boolean> {
+  async deleteSession(sessionId: string, ticket: string, cookie?: string): Promise<boolean> {
     if (!sessionId || !ticket) {
       return false
     }
@@ -230,7 +253,7 @@ export class QwenAdapter extends BaseOAuthAdapter {
         { session_id: sessionId },
         {
           headers: {
-            Cookie: this.generateCookie(ticket),
+            Cookie: this.generateCookie(ticket, cookie),
             ...DEFAULT_HEADERS,
             'X-Platform': 'pc_tongyi',
             'X-DeviceId': '5b68c267-cd8e-fd0e-148a-18345bc9a104',

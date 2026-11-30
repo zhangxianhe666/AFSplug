@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v1.7.2-blue?style=flat-square&logo=github" alt="Release">
+  <img src="https://img.shields.io/badge/Release-v1.8.2-blue?style=flat-square&logo=github" alt="Release">
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="License">
   <br>
   <a href="https://www.electronjs.org/"><img src="https://img.shields.io/badge/Electron-33+-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron"></a>
@@ -50,13 +50,13 @@
 | Provider         | Auth Type     | OAuth | Models                                                                                                                                                                                                                                          |
 | ---------------- | ------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | DeepSeek         | User Token    | Yes   | DeepSeek-V4.1-Flash, deepseek-v4-pro                                                                                                                                                                                                              |
-| GLM              | Refresh Token | Yes   | GLM-5.3, GLM-5.3-thinking                                                                                                                                                                                                                                         |
+| GLM              | Refresh Token | Yes   | GLM-5.4, GLM-5.4-thinking                                                                                                                                                                                                                                         |
 | Kimi             | JWT Token     | Yes   | Kimi3, Kimi-K3.1                                                                                                                                                                                                                                       |
 | MiniMax          | JWT Token     | Yes   | MiniMax-M2.7                                                                                                                                                                                                                                    |
 | Mimo             | Cookie        | Yes   | MiMo-V2.5-Pro, MiMo-V2.5, MiMo-V2-Flash                                                                                                                                                                                                         |
 | Perplexity       | Cookie        | Yes   | Auto                                                                                                                                                                                                                                           |
 | Qwen (CN)        | SSO Ticket    | Yes   | Qwen3.6, Qwen3.7-Max, Qwen3.5-Flash, Qwen3-Max, Qwen3-Max-Thinking-Preview, Qwen3-Coder                                                                                                                                                         |
-| Qwen AI (Global) | JWT Token     | Yes   | Qwen3.7-Max, Qwen3.6-Plus, Qwen3.6-35B-A3B, Qwen3.6-27B, Qwen3-Coder                                                                                                                                                                           |
+| Qwen AI (Global) | JWT Token     | Yes   | Qwen3.7-Max, Qwen4-Max, Qwen3.8-Max, Qwen3.7-Plus, Qwen3.8-Omni-Flash, Qwen3.5-Omni-Plus                                                                                                                                                                           |
 | Z.ai             | JWT Token     | Yes   | Temporarily unavailable due to frontend captcha risk control                                                                                                                                                                                    |
 
 Provider adaptation notes and manual model-addition guides are in [providers](providers/README.md).

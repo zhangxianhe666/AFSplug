@@ -40,6 +40,16 @@ export const qwenConfig: BuiltinProviderConfig = {
       placeholder: 'Enter tongyi_sso_ticket',
       helpText: 'SSO ticket obtained from www.qianwen.com, found in browser DevTools Application -> Cookies as tongyi_sso_ticket',
     },
+    {
+      name: 'cookie',
+      label: '完整 Cookie（可选，建议填写）',
+      type: 'textarea',
+      required: false,
+      placeholder:
+        'tongyi_sso_ticket=xxx; x5sec=xxx; ...（DevTools → Network → 任一 chat 请求 → 复制整条 Cookie）',
+      helpText:
+        '只填 ticket 容易触发阿里风控：上游会返回 HTTP 200 + FAIL_SYS_USER_VALIDATE（“被挤爆啦”/滑块验证），表现为模型不说话。把整条 Cookie（至少含 tongyi_sso_ticket 与 x5sec）粘进来可显著降低触发概率。',
+    },
   ],
 }
 

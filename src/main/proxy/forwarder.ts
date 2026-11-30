@@ -52,6 +52,61 @@ function shouldDeleteSession(): boolean {
 }
 
 /**
+ * 账号级鉴权失败（token 失效 / 被风控注销 / 未配置凭证）。
+ *
+ * 这类错误重试没有任何意义：上游已经明确否掉这个账号的凭证，继续重试只会
+ * 把风控权重越叠越高——实测一次用户提问会放大成 9 次客户端重试 × 4 次内部
+ * 重试 = 36 次无效请求，耗时 4 分钟才报错，且期间持续刺激上游风控。
+ *
+ * 因此一旦命中就立即失败，并以 401 返回，让调用方（WorkBuddy / Trim）也能
+ * 一眼看出是"凭证失效"而不是"未知 500"，从而停止重试。
+ *
+ * 边界：只收「确定性失效」的文案。任何可能由上游 5xx / 网络抖动引起的
+ * 中间步骤失败（换票、PoW 挑战、验证码）都不属于这一档，见下方注释。
+ */
+const AUTH_FAILURE_PATTERNS = [
+  /INVALID_TOKEN/i,
+  /token invalid or expired/i,
+  /authorization failed/i,
+  /invalid token/i,
+  /please get a new token/i,
+  /token not configured/i,
+  /credentials not configured/i,
+]
+// 注意：不要加入 /failed to acquire token/、/failed to get challenge/ 这类文案。
+// DeepSeek 的换票与 PoW 挑战失败大多是上游 5xx / 服务抖动（deepseek.ts 里
+// `Failed to acquire token: HTTP 503`），属于「重试就可能好」的临时故障；
+// 一旦被当成鉴权失败，会直接 401 并触发 3 次即冷却 60 秒的账号标记，
+// 单账号场景下表现为「无可用账号」，比原始报错更难排查。
+// 真正的 401/403 由上面的 token invalid or expired 覆盖。
+
+function isAuthFailure(error?: string): boolean {
+  if (!error) return false
+  return AUTH_FAILURE_PATTERNS.some(pattern => pattern.test(error))
+}
+
+/**
+ * 上游风控 / 账号冷却期间的重试没有任何好处：
+ * 每个重试都要先等一个退避周期（5s），而且继续打只会让限流窗口更长。
+ * 命中就直接结束本轮，把「为什么不能答」原样交回调用方。
+ */
+const RISK_CONTROL_PATTERNS = [
+  /风控冷却中/,
+  /触发阿里风控/,
+  /RGV587/,
+  /FAIL_SYS_USER_VALIDATE/,
+  /x5sec/i,
+  // WAF 挑战页 / token 过期属于「重试也不会变」的硬失败，别再拿同样请求撞三次
+  /WAF 挑战页/,
+  /token 已过期/,
+]
+
+function isRiskControlFailure(error?: string): boolean {
+  if (!error) return false
+  return RISK_CONTROL_PATTERNS.some(pattern => pattern.test(error))
+}
+
+/**
  * Convert a non-streaming chat.completion result into an OpenAI-compatible SSE stream.
  * Used by forwardGLM: GLM web streams emit incremental parts that shred text XML,
  * so streaming requests are collected non-streamingly and re-emitted as SSE.
@@ -310,6 +365,7 @@ export class RequestForwarder {
     const maxRetries = config.retryCount
 
     let lastError: string | undefined
+    let authFailed = false
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       if (attempt > 0) {
@@ -376,17 +432,46 @@ export class RequestForwarder {
 
         lastError = result.error
 
+        if (isAuthFailure(lastError)) {
+          authFailed = true
+          console.warn(
+            `[Forwarder] 账号凭证失效，跳过剩余 ${maxRetries - attempt} 次重试: ${lastError}`
+          )
+          break
+        }
+
         if (result.status && result.status < 500 && result.status !== 429) {
+          break
+        }
+
+        // 风控/冷却：不再重试（每次重试白等 5s，还延长限流窗口）
+        if (isRiskControlFailure(lastError)) {
+          console.warn(`[Forwarder] 命中上游风控，跳过剩余 ${maxRetries - attempt} 次重试`)
           break
         }
       } catch (error) {
         lastError = error instanceof Error ? error.message : 'Unknown error'
+
+        if (isAuthFailure(lastError)) {
+          authFailed = true
+          console.warn(`[Forwarder] 账号凭证失效（异常），跳过重试: ${lastError}`)
+          break
+        }
+
+        if (isRiskControlFailure(lastError)) {
+          console.warn(`[Forwarder] 命中上游风控（异常），跳过重试: ${lastError}`)
+          break
+        }
       }
     }
 
     return {
       success: false,
-      error: lastError || 'Request failed after retries',
+      // 401 而不是 500：调用方据此认定为鉴权失败并立即放弃，不再连打多轮
+      status: authFailed ? 401 : undefined,
+      error: authFailed
+        ? `${lastError}（账号凭证已失效，请在 AFS 中重新登录该账号后再试）`
+        : lastError || 'Request failed after retries',
       latency: Date.now() - startTime,
     }
   }
@@ -1315,7 +1400,7 @@ export class RequestForwarder {
           }
         : undefined
 
-      const handler = new QwenStreamHandler(actualModel, deleteSessionCallback, transformed.plan)
+      const handler = new QwenStreamHandler(actualModel, deleteSessionCallback, transformed.plan, account.id)
 
       if (request.stream) {
         const transformedStream = await handler.handleStream(response.data, response)

@@ -6,6 +6,7 @@ import { registerIpcHandlers } from './ipc/handlers'
 import { UpdaterManager } from './updater'
 import { storeManager } from './store/store'
 import { startKimiAutoRefresh, stopKimiAutoRefresh } from './kimiAutoRefresh'
+import { startQwenAiAutoRefresh, stopQwenAiAutoRefresh } from './qwenAiAutoRefresh'
 
 // Prevent uncaught exceptions from crashing the app
 process.on('uncaughtException', (error) => {
@@ -115,6 +116,10 @@ async function setupApp(): Promise<void> {
   // 是否启用由脚本中心的「K3 自动刷新」开关决定（缺省开启）。
   startKimiAutoRefresh()
 
+  // Qwen AI（chat.qwen.ai）的 access token 只有 15 分钟寿命，且该站有阿里 WAF，
+  // 只能靠持久分区里的真实浏览器会话续期。每 3 分钟检查一次，剩余不足 8 分钟才刷新。
+  startQwenAiAutoRefresh()
+
   if (process.env.NODE_ENV === 'development') {
     openDevTools()
   }
@@ -145,6 +150,7 @@ async function loadAppContent(mainWindow: BrowserWindow): Promise<void> {
 function cleanup(): void {
   console.log('Application is exiting, performing cleanup...')
   stopKimiAutoRefresh()
+  stopQwenAiAutoRefresh()
   storeManager.flushPendingWrites()
   const updaterManager = UpdaterManager.getInstance()
   updaterManager.destroy()

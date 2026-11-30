@@ -6,15 +6,26 @@
 
 import axios, { AxiosResponse } from 'axios'
 import { PassThrough } from 'stream'
+import { existsSync, mkdirSync, writeFileSync } from 'fs'
+import { join } from 'path'
 import { createParser } from 'eventsource-parser'
 import { Account, Provider } from '../../store/types'
 import { hasToolUse, parseToolUse, ToolCall } from '../promptToolUse'
 
 const QWEN_AI_BASE = 'https://chat.qwen.ai'
 
+/**
+ * 注意：这里刻意不发送 bx-ua / bx-umidtoken。
+ *
+ * 这两个头是阿里 baxia 风控的「设备指纹」，由 chat.qwen.ai 页面里的 JS 按当前设备现场计算，
+ * 与浏览器指纹、Cookie 里的 cna/ssxmod_itna 一一配对。历史版本曾硬编码别的设备的 bx-ua，
+ * 结果每次请求都被判定「指纹与 Cookie 不匹配」，直接返回
+ * FAIL_SYS_USER_VALIDATE / RGV587_ERROR（x5sec punish），100% 失败。
+ * 因此改为不发送：让上游退回到 Cookie 维度的校验，由用户提供的完整 Cookie 提供设备标识。
+ */
 const DEFAULT_HEADERS = {
   Accept: 'application/json',
-  'Accept-Language': 'zh-CN,zh;q=0.9',
+  'Accept-Language': 'en-US,en;q=0.9',
   'Content-Type': 'application/json',
   source: 'web',
   'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
@@ -25,21 +36,70 @@ const DEFAULT_HEADERS = {
   'Sec-Fetch-Mode': 'cors',
   'Sec-Fetch-Site': 'same-origin',
   'bx-v': '2.5.36',
-  'bx-umidtoken': 'T2gAr9z8byN8sNOmfQ3X9j61MNTNmSqDO5L1rs2jMcQCVhOKgZICcBN-UdTuJGig-NM=',
-  'bx-ua': '231!lWD36kmUe5E+joKDK5gBZ48FEl2ZWfPwIPF92lBLek2KxVW/XJ2EwruCiDOX5Px4EXNhmh6EfS9eDwQGRwijIK64A4nPqeLysJcDjUACje/H3J4ZgGZpicG6K8AkiGGaEKC830+QSiSUsLRlL/EyhXTmLcJc/5iDkMuOpUhNz0e0Q/nTqjVJ3ko00Q/oyE+jauHhUHfb1GxGHkE+++3+qCS4+ItkaA6tiItCo+romzElfLFD6RIj7oHt9vffs98nLwpHnaqKjufnLFMejSlAUGiQvTofIiGhIvftAMcoFV4mrUHsqyQ/ncQihmJHkbxXjvM57FCb6b9dEIRZl7jgj0+QLNLRs0NZ4azdZ6rzbGTSO8KA5I3Aq/3gBr87X16Mj0oJtaPKmFGaP2zghfOVhxQht8YjRd50lJa+Ue4PAuPSdu2O69DKLH8VOhrsB+psaBIRxnRi5POUQ6w8s8qlb9vxvExjHNOAKWXV1by1Nz+6FPWdyTeAgcmonjCcV0dCtPj/KyeVDkeSrDkKZjnDzHEqeCdfmJ65kve+Vy3YS0vagzyHfVEnzN0ULUZtkGfJXFNm6+bIa55wmGBhUeXbHL0EdlQXMu1YXxmcwBgTaq7tlQcfv7AefanbfjGE8R1IFnNyg2/jXLbnLg5Z6l1oKqgnxZQg0DE9BJuw6s0XjGwTdSxybWxp+WFD/RsXt76uwvCBk7z+YmSFLtFj2UlTsoq+vl0DTmsVItDKf9SZ94NcuJ7mxJYI02S/2kQBfbbHG0d4hXevDrEC0cb86EvzN2ud+v6bAunNRGNFz/RH0KLusoBVeo+puCFKeeIJWEo0t1UicX5YxJwMAoV7+g0gK93y4W9sMQtso8/wY5wsBzis9dwfLvIwXpaAM1g0MZp/YIRq8T/Qc+U/8x99tam4er0IWizvrkjqhIzCWBKpJ4Y4gj3bOmiS3VCMEaoVfKCwUWENwYKuP3H5VI0n+O2vVVRrekUrwvkm6URRhVhN4eEFTCjB9nSQu++qKyDH8HPpkS3YfwF8/OQtrZo7hQXxvNmP2HcH/K7zcweD00BaoOLiYUtXRItGYbl06sVSbm04soRf1Jqpyo3XiRqBWD9rmJfr4w8NOEGVGUCKXLDLsXy+8JC4Iqf0FsIjWxjMVdraTUtCbwXRbYUownQVm6bt7LYD1SNPoWNPqUJgsLMwP33ugrb1UbHCs24roOch6Go5QHIPA8E15SZE9pkr1SkmqrNs/+KRomFJ9HyFnWUYhZIV9MRLqlOAt6XBBTash3WJnCjhx/PZGhXVvdn2jX4+0Pm55LsiNugA8vaAUJQBxD/8a1u/RvTgbj35+b7I7m8tG0hMhClNZF+tpsOmZZhUGuXH9uVbkJMlMuAmMVCHwn3O31GlLeXXzzep2WS3xN2U+p5J0I7GySnuZUkuGs1ZTVqGUvR2g4q+7ljU55Ak78yPZiQXeUeqS74azszvZvCqWxXn2eePj+gcpliOjrYKpglUP19rQrMt8PqLt8L0ghIqVCmMwl3Hgr/VUcqDpXdpPTR=',
   Timezone: 'Mon Feb 23 2026 22:06:02 GMT+0800',
-  Version: '0.2.7',
+  Version: '0.2.35',
   Origin: 'https://chat.qwen.ai',
+}
+
+/**
+ * 诊断落盘：存在 /tmp/qwenai-debug.on 时，把上游原始响应写到 /tmp/qwenai-debug/。
+ * 用于判断「200 但内容为空」到底是凭证问题、参数问题还是协议变更。
+ */
+function qwenAiDebugDump(name: string, content: string): void {
+  try {
+    if (!existsSync('/tmp/qwenai-debug.on')) return
+    const dir = '/tmp/qwenai-debug'
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, name), content, 'utf-8')
+  } catch {
+    // 诊断代码不得影响主流程
+  }
+}
+
+/**
+ * 上游非 SSE 响应体的错误分类。
+ * chat.qwen.ai 用 HTTP 200 + JSON 表达业务错误，必须按内容判定，不能依赖状态码。
+ */
+type UpstreamFault =
+  | 'model_not_found'
+  | 'risk_control'
+  | 'auth'
+  | 'token_expired'
+  | 'waf_challenge'
+  | 'unknown'
+
+function classifyUpstreamBody(text: string): UpstreamFault {
+  const t = text.trim()
+  if (/<!doctype\s+html|aliyun_waf|<html/i.test(t)) return 'waf_challenge'
+  if (/Token has expired|token expired|session has expired/i.test(t)) return 'token_expired'
+  if (/RGV587|FAIL_SYS_USER_VALIDATE|x5sec|bxpunish|punish/i.test(t)) return 'risk_control'
+  if (/Model not found|Not_Found|model_not_found/i.test(t)) return 'model_not_found'
+  if (/Unauthorized|invalid token|invalid_token|401|not logged in/i.test(t)) return 'auth'
+  return 'unknown'
+}
+
+function safeJsonParse(text: string): any {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
 }
 
 const MODEL_ALIASES: Record<string, string> = {
   qwen: 'qwen3.7-max',
   qwen3: 'qwen3.7-max',
   'qwen3.7': 'qwen3.7-max',
-  'qwen3.6': 'qwen3.6-plus',
-  'qwen3.6-35b': 'qwen3.6-35b-a3b',
-  'qwen3.6-27b': 'qwen3.6-27b',
-  'qwen3-coder': 'qwen3-coder-plus',
+  'qwen3.8': 'qwen3.8-max',
+  qwen4: 'qwen4-max',
+  // 历史别名：Qwen3.6 系列在上游已下架（GET /api/models 里不存在），
+  // 老配置里的模型名统一兜底到当前旗舰，避免历史映射变成僵尸请求。
+  'qwen3.6': 'qwen3.7-max',
+  'qwen3.6-plus': 'qwen3.7-max',
+  'qwen3.6-35b-a3b': 'qwen3.7-max',
+  'qwen3.6-27b': 'qwen3.7-max',
+  'qwen3-coder': 'qwen3.7-max',
+  'qwen3-coder-plus': 'qwen3.7-max',
 }
 
 interface QwenAiMessage {
@@ -79,6 +139,8 @@ export class QwenAiAdapter {
     maxBodyLength: Infinity,
     maxContentLength: Infinity,
   })
+  /** 上游模型列表缓存（纠正失效模型 ID 用） */
+  private modelListCache: { at: number; ids: string[] } | null = null
 
   constructor(provider: Provider, account: Account) {
     this.provider = provider
@@ -87,12 +149,183 @@ export class QwenAiAdapter {
 
   private getToken(): string {
     const credentials = this.account.credentials
-    return credentials.token || credentials.accessToken || credentials.apiKey || ''
+    const raw = credentials.token || credentials.accessToken || credentials.apiKey || ''
+    // 用户可能把整条 "Bearer eyJ..." 或带引号的值粘进来，统一清洗成裸 JWT
+    return String(raw)
+      .trim()
+      .replace(/^["']|["']$/g, '')
+      .replace(/^Bearer\s+/i, '')
+      .trim()
   }
 
   private getCookies(): string {
     const credentials = this.account.credentials
     return credentials.cookies || credentials.cookie || ''
+  }
+
+  /** 凭证体检：只暴露「有没有、多长、含哪些键名」，不落 Cookie 值本身 */
+  private describeCredentials(): Record<string, unknown> {
+    const cookie = this.getCookies()
+    const keys = cookie
+      ? cookie
+          .split(';')
+          .map((part) => part.split('=')[0].trim())
+          .filter(Boolean)
+      : []
+    return {
+      hasCookies: cookie.length > 0,
+      cookieLen: cookie.length,
+      cookieKeys: keys,
+      // chat.qwen.ai 风控强依赖这几个设备/会话 Cookie，缺了基本等于自曝
+      missingKeyCookies: ['cna', 'ssxmod_itna', '_bl_uid'].filter((k) => !keys.includes(k)),
+      tokenLen: this.getToken().length,
+    }
+  }
+
+  /**
+   * 若响应不是 SSE，则把整个流读完并返回文本；是 SSE 返回 null（保持流可继续消费）。
+   */
+  private async readBodyIfNotSse(response: AxiosResponse): Promise<string | null> {
+    const contentType = String(response.headers?.['content-type'] || '')
+    if (contentType.includes('event-stream')) return null
+
+    const stream: any = response.data
+    if (!stream || typeof stream.on !== 'function') {
+      return typeof stream === 'string' ? stream : JSON.stringify(stream ?? '')
+    }
+
+    return new Promise<string>((resolve) => {
+      let out = ''
+      let done = false
+      const finish = () => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        resolve(out)
+      }
+      const timer = setTimeout(() => {
+        try {
+          stream.destroy?.()
+        } catch {
+          // 忽略
+        }
+        finish()
+      }, 15000)
+      stream.on('data', (buf: Buffer) => {
+        out += buf.toString()
+      })
+      stream.once('end', finish)
+      stream.once('close', finish)
+      stream.once('error', finish)
+    })
+  }
+
+  /** 拉上游真实模型列表（带 10 分钟缓存），用于纠正失效的模型 ID */
+  private async fetchUpstreamModels(): Promise<string[]> {
+    if (this.modelListCache && Date.now() - this.modelListCache.at < 10 * 60 * 1000) {
+      return this.modelListCache.ids
+    }
+    try {
+      const res = await this.axiosInstance.get(`${QWEN_AI_BASE}/api/models`, {
+        headers: {
+          ...this.getHeaders(),
+          Accept: 'application/json, text/plain, */*',
+          Referer: 'https://chat.qwen.ai/',
+        },
+        timeout: 20000,
+        validateStatus: () => true,
+      })
+
+      const body = typeof res.data === 'string' ? safeJsonParse(res.data) : res.data
+      const raw = (body as any)?.data ?? body
+      const ids: string[] = []
+      if (Array.isArray(raw)) {
+        for (const item of raw) {
+          if (typeof item === 'string') ids.push(item)
+          else if (item && typeof item === 'object') {
+            const id = item.id || item.model_id || item.name
+            if (typeof id === 'string') ids.push(id)
+          }
+        }
+      }
+      qwenAiDebugDump(
+        `models-${Date.now()}.json`,
+        JSON.stringify({ status: res.status, ids, raw: body }, null, 2),
+      )
+      if (ids.length) {
+        this.modelListCache = { at: Date.now(), ids }
+      }
+      return ids
+    } catch (error) {
+      qwenAiDebugDump(
+        `models-error-${Date.now()}.txt`,
+        error instanceof Error ? error.message : String(error),
+      )
+      return []
+    }
+  }
+
+  /** 在候选列表里挑一个最接近的模型 ID */
+  private pickClosestModel(requested: string, ids: string[]): string | null {
+    if (!ids.length) return null
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+    const target = norm(requested)
+
+    const exact = ids.find((id) => norm(id) === target)
+    if (exact) return exact
+
+    const contains = ids.find((id) => norm(id).includes(target) || target.includes(norm(id)))
+    if (contains) return contains
+
+    const tokens = requested
+      .toLowerCase()
+      .split(/[^a-z0-9.]+/)
+      .filter(Boolean)
+    // 必须「全部词元都命中」才算同一款模型：否则 qwen3.6-plus 会被宽松匹配到 qwen3.7-plus，
+    // 拿一个错的模型 ID 去重试，只会把错误信息变得难懂。
+    const best = ids
+      .map((id) => {
+        const lower = id.toLowerCase()
+        const score = tokens.reduce((acc, tk) => (lower.includes(tk) ? acc + 1 : acc), 0)
+        return { id, score, len: id.length }
+      })
+      .filter((x) => tokens.length > 0 && x.score === tokens.length)
+      .sort((a, b) => b.score - a.score || a.len - b.len)[0]
+
+    return best?.id ?? null
+  }
+
+  /** 把上游错误体翻成人话，并保留 RGV587 / x5sec 关键字供上层跳过无意义重试 */
+  private buildUpstreamError(body: string, modelId: string): Error {
+    const fault = classifyUpstreamBody(body)
+    const snippet = body.trim().slice(0, 300)
+
+    if (fault === 'waf_challenge') {
+      return new Error(
+        `Qwen AI 被阿里 WAF 挑战页拦截（HTTP 200 返回 HTML 而非 JSON，model=${modelId}）。` +
+          `该类挑战只能由浏览器执行 JS 解开，脚本客户端无法绕过；` +
+          `说明当前客户端指纹已被 chat.qwen.ai 标记，需要换机制而不是换参数。`,
+      )
+    }
+    if (fault === 'token_expired') {
+      return new Error(
+        `Qwen AI token 已过期（chat.qwen.ai 的 access token 仅 15 分钟有效，model=${modelId}）。` +
+          `请到浏览器 localStorage 重新复制 token，并把同一会话的完整 Cookie 一起填上。`,
+      )
+    }
+    if (fault === 'risk_control') {
+      return new Error(
+        `Qwen AI 触发阿里风控（x5sec / RGV587），上游拒绝了本次请求（model=${modelId}）。` +
+          `请检查账号 Cookie 是否为 chat.qwen.ai 的完整 Cookie（至少包含 cna、ssxmod_itna、_bl_uid、token）。` +
+          `原始响应: ${snippet}`,
+      )
+    }
+    if (fault === 'auth') {
+      return new Error(
+        `Qwen AI 登录态无效（token 过期或已被顶掉），请重新复制 token（model=${modelId}）。原始响应: ${snippet}`,
+      )
+    }
+    return new Error(`Qwen AI 上游返回异常响应（model=${modelId}）。原始响应: ${snippet}`)
   }
 
   private getHeaders(chatId?: string): Record<string, string> {
@@ -162,16 +395,23 @@ export class QwenAiAdapter {
     try {
       const response = await this.axiosInstance.post(url, payload, {
         headers: this.getHeaders(),
+        // 上游会用 200 + JSON/HTML 表达失败，统一自己判定，避免 axios 直接抛错丢掉原文
+        validateStatus: () => true,
+        transformResponse: [(data) => data],
       })
 
-      console.log('[QwenAI] Create chat response:', JSON.stringify(response.data, null, 2))
+      const raw = typeof response.data === 'string' ? response.data : JSON.stringify(response.data)
+      qwenAiDebugDump(`chat-${Date.now()}-${modelId}.json`, raw.slice(0, 4000))
 
-      if (response.data?.data?.id) {
-        console.log('[QwenAI] Created chat:', response.data.data.id)
-        return response.data.data.id
+      const parsed = safeJsonParse(raw)
+
+      if (parsed?.data?.id) {
+        console.log('[QwenAI] Created chat:', parsed.data.id)
+        return parsed.data.id
       }
 
-      throw new Error('Failed to create chat: no chat ID returned')
+      // 没拿到 chat id：把上游的失败原因翻成人话抛出去（Token 过期 / WAF 挑战页 / 模型不可用）
+      throw this.buildUpstreamError(raw, modelId)
     } catch (error) {
       console.error('[QwenAI] Failed to create chat:', error)
       throw error
@@ -256,10 +496,6 @@ export class QwenAiAdapter {
       forceThinking = (this as any)._forceThinking
     }
 
-    // Always create a new chat (single-turn mode only)
-    const chatId = await this.createChat(modelId, 'OpenAI_API_Chat')
-    console.log('[QwenAI] Created new chat:', chatId)
-
     const messages = request.messages
     
     // Extract system message and user message
@@ -300,59 +536,129 @@ export class QwenAiAdapter {
       auto_thinking: shouldEnableThinking,
       thinking_format: 'summary',
       auto_search: false, // Default to disable auto search
+      // 以下字段必须显式关闭：开启原生工具会被上游拦截（Tool X does not exists）。
+      // AFS 的工具调用走提示词注入 + 本地解析，不需要上游原生 function calling。
+      function_calling: false,
+      enable_tools: false,
+      enable_function_call: false,
+      tool_choice: 'none',
+      plugins_enabled: false,
+      code_interpreter: false,
+      image_gen: false,
+      image_generation: false,
     }
 
     if (request.thinking_budget) {
       featureConfig.thinking_budget = request.thinking_budget
     }
 
-    const payload = {
-      stream: true,
-      version: '2.1',
-      incremental_output: true,
-      chat_id: chatId,
-      chat_mode: 'normal',
-      model: modelId,
-      parent_id: null,
-      messages: [
-        {
-          fid,
-          parentId: null,
-          childrenIds: [childId],
-          role: 'user',
-          content: userContent,
-          user_action: 'chat',
-          files: [],
-          timestamp: ts,
-          models: [modelId],
-          chat_type: 't2t',
-          feature_config: featureConfig,
-          extra: { meta: { subChatType: 't2t' } },
-          sub_chat_type: 't2t',
-          parent_id: null,
+    /**
+     * 发一轮请求。返回上游原始流式响应（SSE）。
+     * 注意：上游会用 200 + JSON 的方式返回业务错误（模型不存在 / 风控 / 登录失效），
+     * 这类响应不是 SSE，需要在 chatCompletion 里单独识别。
+     */
+    const send = async (mid: string) => {
+      // Always create a new chat (single-turn mode only)
+      const newChatId = await this.createChat(mid, 'OpenAI_API_Chat')
+      console.log('[QwenAI] Created new chat:', newChatId)
+
+      const payload = {
+        stream: true,
+        version: '2.1',
+        incremental_output: true,
+        chat_id: newChatId,
+        chat_mode: 'normal',
+        model: mid,
+        parent_id: null,
+        messages: [
+          {
+            fid,
+            parentId: null,
+            childrenIds: [childId],
+            role: 'user',
+            content: userContent,
+            user_action: 'chat',
+            files: [],
+            timestamp: ts,
+            models: [mid],
+            chat_type: 't2t',
+            feature_config: featureConfig,
+            extra: { meta: { subChatType: 't2t' } },
+            sub_chat_type: 't2t',
+            parent_id: null,
+          },
+        ],
+        timestamp: ts + 1,
+      }
+
+      const url = `${QWEN_AI_BASE}/api/v2/chat/completions?chat_id=${newChatId}`
+
+      console.log('[QwenAI] Sending request to /api/v2/chat/completions...')
+      console.log('[QwenAI] Request payload:', JSON.stringify({ ...payload, messages: '[omitted]' }))
+
+      const res = await this.axiosInstance.post(url, payload, {
+        headers: {
+          ...this.getHeaders(newChatId),
+          'x-accel-buffering': 'no',
         },
-      ],
-      timestamp: ts + 1,
+        responseType: 'stream',
+        timeout: 120000,
+      })
+
+      console.log('[QwenAI] Response status:', res.status)
+      console.log('[QwenAI] Response headers:', JSON.stringify(res.headers, null, 2))
+
+      qwenAiDebugDump(
+        `meta-${Date.now()}-${mid}.json`,
+        JSON.stringify(
+          {
+            chatId: newChatId,
+            status: res.status,
+            headers: res.headers,
+            model: mid,
+            thinking: shouldEnableThinking,
+            promptChars: userContent.length,
+            ...this.describeCredentials(),
+          },
+          null,
+          2,
+        ),
+      )
+
+      return { chatId: newChatId, response: res }
     }
 
-    const url = `${QWEN_AI_BASE}/api/v2/chat/completions?chat_id=${chatId}`
+    let { chatId, response } = await send(modelId)
 
-    console.log('[QwenAI] Sending request to /api/v2/chat/completions...')
-    console.log('[QwenAI] Request URL:', url)
-    console.log('[QwenAI] Request payload:', JSON.stringify(payload, null, 2))
-    console.log('[QwenAI] Request headers:', JSON.stringify(this.getHeaders(chatId), null, 2))
+    // 探一次响应体：不是 SSE 说明上游给了业务错误，需要判定并（模型不存在时）纠正后重发
+    let faultBody = await this.readBodyIfNotSse(response)
+    if (faultBody !== null) {
+      const fault = classifyUpstreamBody(faultBody)
+      console.log('[QwenAI] 上游返回非流式响应，判定为:', fault)
+      qwenAiDebugDump(`fault-${Date.now()}-${modelId}.txt`, faultBody)
 
-    const response = await this.axiosInstance.post(url, payload, {
-      headers: {
-        ...this.getHeaders(chatId),
-        'x-accel-buffering': 'no',
-      },
-      responseType: 'stream',
-      timeout: 120000,
-    })
+      if (fault === 'model_not_found') {
+        const ids = await this.fetchUpstreamModels()
+        const corrected = this.pickClosestModel(modelId, ids)
+        console.log('[QwenAI] 模型 ID 纠正:', modelId, '->', corrected)
 
-    console.log('[QwenAI] Response status:', response.status)
-    console.log('[QwenAI] Response headers:', JSON.stringify(response.headers, null, 2))
+        if (!corrected || corrected === modelId) {
+          throw new Error(
+            `Qwen AI 上游不认这个模型 ID（${modelId}）。` +
+              `上游当前可用模型: ${ids.slice(0, 20).join(', ') || '(未能获取模型列表)'}。`,
+          )
+        }
+
+        ;({ chatId, response } = await send(corrected))
+        faultBody = await this.readBodyIfNotSse(response)
+        if (faultBody !== null) {
+          qwenAiDebugDump(`fault-${Date.now()}-${corrected}.txt`, faultBody)
+          throw this.buildUpstreamError(faultBody, corrected)
+        }
+      } else {
+        throw this.buildUpstreamError(faultBody, modelId)
+      }
+    }
 
     return {
       response,
@@ -447,6 +753,7 @@ export class QwenAiStreamHandler {
     let hasSentReasoning = false
     let summaryText = ''
     let initialChunkSent = false
+    let rawAll = ''
 
     const sendInitialChunk = () => {
       if (!initialChunkSent) {
@@ -625,6 +932,7 @@ export class QwenAiStreamHandler {
 
     stream.on('data', (buffer: Buffer) => {
       const text = buffer.toString()
+      rawAll += text
       console.log('[QwenAI] Raw stream data:', text.substring(0, 500))
       parser.feed(text)
     })
@@ -634,6 +942,25 @@ export class QwenAiStreamHandler {
     })
     stream.once('close', () => {
       console.log('[QwenAI] Stream closed')
+      // 一个 token 都没产出：把上游原文落盘并回显错误，避免客户端拿到「空回复 + 正常结束」
+      if (!this.content && !reasoningText && !summaryText) {
+        qwenAiDebugDump(`stream-${Date.now()}-${this.model}.txt`, rawAll)
+        try {
+          transStream.write(
+            `data: ${JSON.stringify({
+              error: {
+                message:
+                  'Qwen AI 上游未返回任何内容（200 空流）。原始响应片段: ' +
+                  (rawAll.trim().slice(0, 300) || '(空)'),
+                type: 'upstream_empty_response',
+                code: 'qwenai_empty_stream',
+              },
+            })}\n\n`,
+          )
+        } catch {
+          // 客户端可能已断开
+        }
+      }
       transStream.end('data: [DONE]\n\n')
     })
 
@@ -660,6 +987,7 @@ export class QwenAiStreamHandler {
       let reasoningText = ''
       let summaryText = ''
       let resolved = false
+      let rawAll = ''
 
       const resolveOnce = (value: any) => {
         if (!resolved) {
@@ -732,7 +1060,11 @@ export class QwenAiStreamHandler {
         },
       })
 
-      stream.on('data', (buffer: Buffer) => parser.feed(buffer.toString()))
+      stream.on('data', (buffer: Buffer) => {
+        const text = buffer.toString()
+        rawAll += text
+        parser.feed(text)
+      })
       stream.once('error', (err: Error) => {
         console.error('[QwenAI] Non-stream error:', err)
         rejectOnce(err)
@@ -742,6 +1074,17 @@ export class QwenAiStreamHandler {
         const finalReasoning = reasoningText || summaryText
         if (finalReasoning) {
           data.choices[0].message.reasoning_content = finalReasoning
+        }
+        // 正文和思考都为空 → 显式失败，不要伪装成成功
+        if (!data.choices[0].message.content && !finalReasoning) {
+          qwenAiDebugDump(`body-${Date.now()}-${this.model}.txt`, rawAll)
+          rejectOnce(
+            new Error(
+              'Qwen AI 上游未返回任何内容（200 空流）。原始响应片段: ' +
+                (rawAll.trim().slice(0, 400) || '(空)'),
+            ),
+          )
+          return
         }
         resolveOnce(data)
       })
